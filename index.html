@@ -294,9 +294,8 @@
   <p class="gesture-status" id="gesture-status" role="status"></p>
   <p class="gesture-guide" id="gesture-guide" hidden>
     张掌停留散开，左右移动旋转<br />
-    拇指和食指捏合，上下移动缩放<br />
-    握拳片刻再张开，炸开圣诞树<br />
-    散开后握拳聚回，比 V 看照片
+    拇指和食指捏住看照片，松开收回<br />
+    握拳聚回圣诞树
   </p>
 </aside>
 
@@ -1174,24 +1173,69 @@
   const memoryOpen = document.getElementById('memory-open');
   const memoryCards = [];
   let currentMemory = -1;
+  let memoryOrigin = null;
+  let memoryOpenedByPinch = false;
+  let memoryTransition = null;
 
-  function showMemory(index = currentMemory + 1) {
+  function animateMemory(opening, animated) {
+    memoryTransition?.animation.cancel();
+    memoryTransition = null;
+    if (!animated || reducedMotion?.matches || !memoryDialog.animate) {
+      if (!opening) memoryDialog.close();
+      return;
+    }
+
+    const large = memoryDialog.getBoundingClientRect();
+    const small = memoryOrigin?.getBoundingClientRect();
+    const left = small?.width ? small.left + small.width / 2 - (large.left + large.width / 2) : 0;
+    const top = small?.height ? small.top + small.height / 2 - (large.top + large.height / 2) : 0;
+    const scale = small?.width && large.width ? Math.max(0.14, small.width / large.width) : 0.82;
+    const collapsed = { opacity: 0, transform: `translate(${left}px, ${top}px) scale(${scale})` };
+    const expanded = { opacity: 1, transform: 'translate(0, 0) scale(1)' };
+    const animation = memoryDialog.animate(opening ? [collapsed, expanded] : [expanded, collapsed], {
+      duration: opening ? 185 : 155,
+      easing: opening ? 'cubic-bezier(.22,.61,.36,1)' : 'ease-in',
+      fill: 'both'
+    });
+    memoryTransition = { animation, closing: !opening };
+    animation.finished.then(() => {
+      if (memoryTransition?.animation !== animation) return;
+      memoryTransition = null;
+      if (!opening) memoryDialog.close();
+      animation.cancel();
+    }, () => {});
+  }
+
+  function closeMemory(animated = false) {
+    if (!memoryDialog?.open) return;
+    memoryOpenedByPinch = false;
+    animateMemory(false, animated);
+  }
+
+  function showMemory(index = currentMemory + 1, source = null, pinched = false) {
     if (!memoryPhotos.length) return;
     currentMemory = index % memoryPhotos.length;
+    memoryOrigin = source;
+    memoryOpenedByPinch = pinched;
     const photo = memoryPhotos[currentMemory];
     memoryImage.src = photo.src;
     memoryImage.alt = photo.name;
     memoryTitle.textContent = photo.name;
     if (!memoryDialog.open) memoryDialog.showModal();
+    animateMemory(true, pinched);
   }
 
   if (memoryPhotos.length) {
     memoryOpen.hidden = false;
     memoryOpen.addEventListener('click', () => showMemory());
-    document.getElementById('memory-next').addEventListener('click', () => showMemory());
-    document.getElementById('memory-close').addEventListener('click', () => memoryDialog.close());
+    document.getElementById('memory-next').addEventListener('click', () => showMemory(undefined, memoryOrigin, memoryOpenedByPinch));
+    document.getElementById('memory-close').addEventListener('click', () => closeMemory());
+    memoryDialog.addEventListener('cancel', event => {
+      event.preventDefault();
+      closeMemory();
+    });
     memoryDialog.addEventListener('click', event => {
-      if (event.target === memoryDialog) memoryDialog.close();
+      if (event.target === memoryDialog) closeMemory();
     });
 
     for (let i = 0; i < 6; i++) {
@@ -1206,9 +1250,32 @@
       img.alt = '';
       img.src = photo.src;
       card.append(img);
-      card.addEventListener('click', () => showMemory(index));
+      card.addEventListener('click', () => showMemory(index, card));
       memoryOrbit.append(card);
       memoryCards.push(card);
+    }
+  }
+
+  function showPinchedMemory(points) {
+    if (memoryDialog.open && !memoryTransition?.closing) return;
+    const x = (1 - (points[4].x + points[8].x) / 2) * W;
+    const y = (points[4].y + points[8].y) / 2 * H;
+    let bestDistance = Math.min(W, H) * 0.20;
+    let nearest = -1;
+    for (let i = 0; i < memoryCards.length; i++) {
+      if (memoryCards[i].hidden) continue;
+      const bounds = memoryCards[i].getBoundingClientRect();
+      const distance = Math.hypot(x - bounds.left - bounds.width / 2, y - bounds.top - bounds.height / 2);
+      if (distance < bestDistance) {
+        bestDistance = distance;
+        nearest = i;
+      }
+    }
+    if (nearest >= 0) showMemory(nearest, memoryCards[nearest], true);
+    else {
+      const next = (currentMemory + 1) % memoryPhotos.length;
+      const source = memoryCards.find((card, i) => i % memoryPhotos.length === next && !card.hidden);
+      showMemory(next, source, true);
     }
   }
 
@@ -1262,8 +1329,8 @@
   let heldFist = null;
   let burstArmedUntil = -Infinity;
   let openPalm = null;
-  let memoryPoseSince = null;
-  let memoryPoseUsed = false;
+  let photoPinch = null;
+  let photoReleaseUntil = -Infinity;
 
   function setGestureStatus(message) {
     if (gestureStatus.textContent !== message) gestureStatus.textContent = message;
@@ -1315,6 +1382,13 @@
     }
   }
 
+  function releasePhotoPinch(animated = true) {
+    const wasHeld = photoPinch?.samples >= 2;
+    photoPinch = null;
+    if (memoryOpenedByPinch) closeMemory(animated);
+    return wasHeld;
+  }
+
   function handleHandGesture(points, now, aspect) {
     if (state.pointerDown) {
       handGesture = null;
@@ -1325,60 +1399,55 @@
     const distance = (a, b) => landmarkDistance(points[a], points[b], aspect);
     const palmSize = points && Math.max(distance(0, 9), distance(5, 17));
     if (!palmSize || palmSize < 0.035 || state.pointerDown) {
-      memoryPoseSince = null;
-      memoryPoseUsed = false;
+      if (state.pointerDown || (photoPinch && now - photoPinch.lastSeen > gestureHoldMs)) releasePhotoPinch();
       waitForGesture(now, readyMessage);
       return;
     }
 
     // A wider release threshold prevents a pinch from flickering near the boundary.
-    const pinchThreshold = handGesture?.mode === 'zoom' ? 0.58 : 0.46;
+    const pinchThreshold = photoPinch ? 0.58 : 0.46;
     const isPinched = distance(4, 8) < pinchThreshold * palmSize;
     const extension = fingerTips.map(tip => (distance(0, tip) - distance(0, tip - 2)) / palmSize);
     const extendedFingers = extension.filter(finger => finger > 0.18).length;
-    const vSign = memoryPhotos.length && !isPinched && extension[0] > 0.18 && extension[1] > 0.18 &&
-      extension[2] < 0.10 && extension[3] < 0.10 && distance(8, 12) > palmSize * 0.25;
-    if (vSign) {
-      openPalm = null;
-      handGesture = null;
-      memoryPoseSince ??= now;
-      if (!memoryPoseUsed && now - memoryPoseSince >= 200) {
-        showMemory();
-        memoryPoseUsed = true;
-        setGestureStatus('回忆照片已打开');
-      }
-      return;
-    }
-    memoryPoseSince = null;
-    memoryPoseUsed = false;
-
     if (!extendedFingers && extension.filter(finger => finger < 0.025).length >= 3) {
+      releasePhotoPinch();
       handleFist(now);
       return;
     }
     const restored = heldFist?.restored;
     heldFist = null;
 
-    let mode, position;
-    if (isPinched) {
+    if (isPinched && memoryPhotos.length) {
       openPalm = null;
-      mode = 'zoom';
-      position = -(points[0].y + points[9].y) / 2;
-    } else if (extendedFingers >= 3) {
-      if (now <= burstArmedUntil) setTreeScattered(true);
-      mode = 'rotate';
-      position = 1 - (points[0].x + points[9].x) / 2;
-      observeOpenPalm(position, (points[0].y + points[9].y) / 2, now, restored);
-    } else {
-      openPalm = null;
-      waitForGesture(now, '张掌旋转，捏合缩放，握拳聚回');
+      handGesture = null;
+      if (!photoPinch || now - photoPinch.lastSeen > gestureHoldMs) photoPinch = { samples: 0, lastSeen: now };
+      photoPinch.lastSeen = now;
+      if (++photoPinch.samples === 2) {
+        showPinchedMemory(points);
+        setGestureStatus('松开拇指和食指收回照片');
+      }
       return;
     }
 
-    setGestureStatus(mode === 'zoom' ? '缩放手势已识别' : '旋转手势已识别');
-    if (handGesture?.mode !== mode || now - handGesture.lastSeen > gestureHoldMs ||
+    const justReleased = releasePhotoPinch();
+    if (justReleased) {
+      photoReleaseUntil = now + gestureHoldMs;
+      burstArmedUntil = -Infinity;
+    }
+    if (isPinched || extendedFingers < 3) {
+      openPalm = null;
+      waitForGesture(now, '张掌旋转，捏住看照片，握拳聚回');
+      return;
+    }
+
+    if (now <= burstArmedUntil) setTreeScattered(true);
+    const position = 1 - (points[0].x + points[9].x) / 2;
+    observeOpenPalm(position, (points[0].y + points[9].y) / 2, now, restored || now <= photoReleaseUntil);
+
+    setGestureStatus('旋转手势已识别');
+    if (!handGesture || now - handGesture.lastSeen > gestureHoldMs ||
         Math.abs(position - handGesture.lastInput) > 0.24) {
-      handGesture = { mode, position, anchor: position, lastInput: position, lastSeen: now };
+      handGesture = { position, anchor: position, lastInput: position, lastSeen: now };
       state.dragVel = 0;
       return;
     }
@@ -1393,8 +1462,7 @@
 
     const movement = Math.sign(delta) * Math.min(Math.abs(delta) - deadZone, 0.14);
     handGesture.anchor += movement;
-    if (mode === 'zoom') adjustZoom(movement * 3.05);
-    else state.rot += movement * 8.4;
+    state.rot += movement * 8.4;
     hint.classList.add('gone');
   }
 
@@ -1404,8 +1472,8 @@
     handGesture = null;
     heldFist = null;
     openPalm = null;
-    memoryPoseSince = null;
-    memoryPoseUsed = false;
+    releasePhotoPinch(false);
+    photoReleaseUntil = -Infinity;
     burstArmedUntil = -Infinity;
     if (session) {
       cancelAnimationFrame(session.frameId);
@@ -1450,8 +1518,9 @@
         stopCamera('手势识别中断，请重新开启。');
         return;
       }
-    } else if (handGesture && now - handGesture.lastSeen > gestureHoldMs) {
-      waitForGesture(now, readyMessage);
+    } else {
+      if (photoPinch && now - photoPinch.lastSeen > gestureHoldMs) releasePhotoPinch();
+      if (handGesture && now - handGesture.lastSeen > gestureHoldMs) waitForGesture(now, readyMessage);
     }
     session.frameId = requestAnimationFrame(next => trackHand(session, landmarker, next));
   }
