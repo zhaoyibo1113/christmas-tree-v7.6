@@ -426,7 +426,7 @@
   }
 
   function drawTree() {
-    const cam = maxR * CAM * state.zoom;
+    const cam = maxR * CAM;
     const rot = state.rot;
 
     // 由远及近排序，保证叠加自然
@@ -461,7 +461,7 @@
       const front = (o.depth / Math.max(1, p.r)) * 0.5 + 0.5; // 0 后 → 1 前
       const alpha = (0.30 + front * 0.62) * twinkle;
 
-      const size = p.size * o.sc * (p.isLight ? 2.35 : 1.35) * state.zoom;
+      const size = p.size * o.sc * (p.isLight ? 2.35 : 1.35);
 
       ctx.globalAlpha = Math.min(1, alpha);
       const sp = sprites[p.ci];
@@ -476,7 +476,7 @@
   function drawStar() {
     const y = topY - treeH * 0.045;
     const pulse = 0.86 + 0.14 * Math.sin(state.time * 1.9);
-    const R = Math.max(11, treeH * 0.042) * state.zoom * pulse;
+    const R = Math.max(11, treeH * 0.042) * pulse;
 
     ctx.save();
     ctx.globalCompositeOperation = 'lighter';
@@ -566,9 +566,18 @@
     }
 
     drawBackground();
+
+    // Scale the tree and its lights together about the upper part of the tree.
+    const zoomY = topY + treeH * 0.25;
+    ctx.save();
+    ctx.translate(cx, zoomY);
+    ctx.scale(state.zoom, state.zoom);
+    ctx.translate(-cx, -zoomY);
     drawGroundGlow();
     drawTree();
     drawStar();
+    ctx.restore();
+
     drawSnow(dt);
 
     requestAnimationFrame(frame);
@@ -620,6 +629,7 @@
   const handModel = 'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task';
   const fingerTips = [8, 12, 16, 20];
   const readyMessage = '将一只手放入画面';
+  const gestureHoldMs = 160;
   let cameraSession = null;
   let landmarkerPromise = null;
   let handGesture = null;
@@ -632,51 +642,59 @@
     return Math.hypot((a.x - b.x) * aspect, a.y - b.y);
   }
 
+  function waitForGesture(now, message) {
+    if (handGesture && now - handGesture.lastSeen <= gestureHoldMs) return;
+    handGesture = null;
+    setGestureStatus(message);
+  }
+
   function handleHandGesture(points, now, aspect) {
+    if (state.pointerDown) handGesture = null;
     const distance = (a, b) => landmarkDistance(points[a], points[b], aspect);
-    const palmSize = points && distance(0, 9);
+    const palmSize = points && Math.max(distance(0, 9), distance(5, 17));
     if (!palmSize || palmSize < 0.035 || state.pointerDown) {
-      handGesture = null;
-      setGestureStatus(readyMessage);
+      waitForGesture(now, readyMessage);
       return;
     }
 
     // A wider release threshold prevents a pinch from flickering near the boundary.
-    const pinchThreshold = handGesture?.mode === 'zoom' ? 0.46 : 0.32;
+    const pinchThreshold = handGesture?.mode === 'zoom' ? 0.55 : 0.43;
     const isPinched = distance(4, 8) < pinchThreshold * palmSize;
     const extendedFingers = fingerTips.filter(tip =>
-      distance(0, tip) > distance(0, tip - 2) + palmSize * 0.23
+      distance(0, tip) > distance(0, tip - 2) + palmSize * 0.18
     ).length;
 
     let mode, position;
     if (isPinched) {
       mode = 'zoom';
-      position = -(points[4].y + points[8].y) / 2;
+      position = -(points[0].y + points[9].y) / 2;
     } else if (extendedFingers >= 3) {
       mode = 'rotate';
       position = 1 - (points[0].x + points[9].x) / 2;
     } else {
-      handGesture = null;
-      setGestureStatus('张开手掌或捏合拇指和食指');
+      waitForGesture(now, '张开手掌或捏合拇指和食指');
       return;
     }
 
     setGestureStatus(mode === 'zoom' ? '缩放手势已识别' : '旋转手势已识别');
-    if (handGesture?.mode !== mode || now - handGesture.lastSeen > 230) {
-      handGesture = { mode, position, anchor: position, lastSeen: now };
+    if (handGesture?.mode !== mode || now - handGesture.lastSeen > gestureHoldMs ||
+        Math.abs(position - handGesture.lastInput) > 0.24) {
+      handGesture = { mode, position, anchor: position, lastInput: position, lastSeen: now };
       state.dragVel = 0;
       return;
     }
 
+    const weight = 1 - Math.exp(-(now - handGesture.lastSeen) / 42);
     handGesture.lastSeen = now;
-    handGesture.position += (position - handGesture.position) * 0.42;
+    handGesture.lastInput = position;
+    handGesture.position += (position - handGesture.position) * weight;
     const delta = handGesture.position - handGesture.anchor;
-    const deadZone = 0.008;
+    const deadZone = 0.0025;
     if (Math.abs(delta) <= deadZone) return;
 
     const movement = Math.sign(delta) * Math.min(Math.abs(delta) - deadZone, 0.14);
     handGesture.anchor += movement;
-    if (mode === 'zoom') adjustZoom(movement * 2.2);
+    if (mode === 'zoom') adjustZoom(movement * 2.6);
     else state.rot += movement * 7;
     hint.classList.add('gone');
   }
@@ -717,7 +735,7 @@
   function trackHand(session, landmarker, now) {
     if (cameraSession !== session) return;
     const videoTime = gestureVideo.currentTime;
-    if (gestureVideo.readyState >= 2 && videoTime !== session.videoTime && now - session.lastFrame >= 60) {
+    if (gestureVideo.readyState >= 2 && videoTime !== session.videoTime && now - session.lastFrame >= 30) {
       session.lastFrame = now;
       session.videoTime = videoTime;
       try {
@@ -728,9 +746,8 @@
         stopCamera('手势识别中断，请重新开启。');
         return;
       }
-    } else if (handGesture && now - handGesture.lastSeen > 230) {
-      handGesture = null;
-      setGestureStatus(readyMessage);
+    } else if (handGesture && now - handGesture.lastSeen > gestureHoldMs) {
+      waitForGesture(now, readyMessage);
     }
     session.frameId = requestAnimationFrame(next => trackHand(session, landmarker, next));
   }
