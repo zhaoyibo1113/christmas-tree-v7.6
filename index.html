@@ -10,7 +10,7 @@
   :root {
     --gold: #f7d68a;
     --gold-deep: #c99b4a;
-    --ink: #05070f;
+    --ink: #321524;
   }
 
   * { margin: 0; padding: 0; box-sizing: border-box; }
@@ -18,7 +18,7 @@
   html, body {
     height: 100%;
     overflow: hidden;
-    background: radial-gradient(ellipse at 50% 78%, #12203a 0%, #080c18 45%, #04060d 100%);
+    background: radial-gradient(ellipse at 50% 58%, #b8547f 0%, #793358 62%, #451b35 100%);
   }
 
   body {
@@ -56,7 +56,7 @@
     padding: 7px 16px;
     border-radius: 999px;
     border: 1px solid rgba(247, 214, 138, .22);
-    background: rgba(12, 18, 32, .42);
+    background: rgba(55, 18, 42, .56);
     backdrop-filter: blur(6px);
     -webkit-backdrop-filter: blur(6px);
     font-size: 11px;
@@ -86,7 +86,7 @@
     z-index: 3;
     opacity: 0;
     transform: translateY(14px);
-    animation: rise 1.6s cubic-bezier(.22,.61,.36,1) 1.1s forwards;
+    animation: rise 1.15s cubic-bezier(.22,.61,.36,1) 2.15s forwards;
   }
 
   @keyframes rise { to { opacity: 1; transform: translateY(0); } }
@@ -108,7 +108,7 @@
     margin-top: 12px;
     font-size: clamp(11px, 1.5vw, 13px);
     letter-spacing: .3em;
-    color: rgba(226, 232, 245, .58);
+    color: #ffe1ed;
     text-indent: .3em;
   }
 
@@ -127,7 +127,7 @@
     transform: translateX(-50%);
     font-size: 10.5px;
     letter-spacing: .18em;
-    color: rgba(214, 224, 240, .3);
+    color: #f7c3d9;
     white-space: nowrap;
     pointer-events: none;
     z-index: 3;
@@ -151,7 +151,7 @@
     padding: 8px 13px;
     border: 1px solid rgba(247, 214, 138, .4);
     border-radius: 999px;
-    background: #101829;
+    background: #49233b;
     color: inherit;
     font: inherit;
     cursor: pointer;
@@ -180,7 +180,7 @@
     margin-top: 7px;
     padding: 3px 7px;
     border-radius: 5px;
-    background: rgba(5, 7, 15, .88);
+    background: rgba(48, 19, 39, .92);
   }
 
   .gesture-status:empty { margin: 0; padding: 0; }
@@ -188,6 +188,11 @@
 
   @media (max-width: 420px) {
     .brand { font-size: 9.5px; letter-spacing: .16em; padding: 6px 12px; }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .greeting { animation: none; opacity: 1; transform: none; }
+    .dot { animation: none; }
   }
 </style>
 </head>
@@ -228,6 +233,8 @@
   const hint = document.getElementById('hint');
   const burstToggle = document.getElementById('burst-toggle');
   const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)');
+  const openingDuration = 2.08;
+  const revealDuration = 0.54;
 
   let W = 0, H = 0, DPR = 1;
 
@@ -295,6 +302,222 @@
   }
 
   const sprites = PALETTE.map(p => makeSprite(p.c.join(',')));
+  const openingLight = makeSprite('255, 159, 212');
+
+  const ornamentStyles = [
+    { shape: 'ball', colors: ['#ffded3', '#e64b63', '#641233'], light: 3 },
+    { shape: 'star', colors: ['#fff9d3', '#ffd273', '#a45b16'], light: 2 },
+    { shape: 'crystal', colors: ['#eeffff', '#8ee6ff', '#367bce'], light: 4 },
+    { shape: 'ball', colors: ['#fff5ca', '#dfa548', '#754218'], light: 2 },
+    { shape: 'snowflake', colors: ['#ffffff', '#bbecff', '#5bb4d8'], light: 5 },
+    { shape: 'ball', colors: ['#e6fff8', '#60d8be', '#176b73'], light: 4 },
+    { shape: 'cane', colors: ['#fff7e5', '#f35a7e', '#ad2450'], light: 3 },
+    { shape: 'gift', colors: ['#fff2be', '#a581f9', '#4f2b88'], light: 4 },
+    { shape: 'bell', colors: ['#fff5bd', '#f3bf62', '#895115'], light: 2 },
+    { shape: 'bow', colors: ['#fff0f2', '#ec6e99', '#a32363'], light: 3 },
+    { shape: 'heart', colors: ['#ffe6ed', '#ff7096', '#a62053'], light: 3 },
+    { shape: 'moon', colors: ['#fff8df', '#fbd38b', '#cf8538'], light: 2 },
+    { shape: 'mitten', colors: ['#eefffb', '#67cdbb', '#297c79'], light: 4 }
+  ];
+
+  function drawFestiveShape(g, shape, glass, colors) {
+    g.fillStyle = glass;
+    g.strokeStyle = colors[0];
+    g.lineWidth = 1.5;
+    g.beginPath();
+    switch (shape) {
+      case 'cane':
+        g.lineCap = 'round';
+        g.moveTo(42, 74);
+        g.lineTo(42, 42);
+        g.bezierCurveTo(42, 22, 69, 23, 69, 43);
+        g.lineWidth = 12;
+        g.stroke();
+        g.strokeStyle = colors[1];
+        g.setLineDash([5, 10]);
+        g.lineWidth = 10;
+        g.stroke();
+        return;
+      case 'gift':
+        g.fillRect(25, 43, 46, 33);
+        g.fillRect(21, 35, 54, 12);
+        g.strokeRect(25, 43, 46, 33);
+        g.strokeRect(21, 35, 54, 12);
+        g.fillStyle = colors[0];
+        g.fillRect(44, 35, 8, 41);
+        g.moveTo(48, 35);
+        g.bezierCurveTo(24, 36, 28, 17, 48, 35);
+        g.bezierCurveTo(68, 17, 72, 36, 48, 35);
+        g.lineWidth = 2.7;
+        g.stroke();
+        return;
+      case 'bell':
+        g.moveTo(23, 63);
+        g.quadraticCurveTo(33, 57, 33, 44);
+        g.bezierCurveTo(33, 22, 63, 22, 63, 44);
+        g.quadraticCurveTo(63, 57, 73, 63);
+        g.quadraticCurveTo(48, 77, 23, 63);
+        g.fill();
+        g.stroke();
+        g.beginPath();
+        g.arc(48, 70, 5, 0, Math.PI * 2);
+        g.fillStyle = colors[1];
+        g.fill();
+        return;
+      case 'bow':
+        g.moveTo(49, 46);
+        g.bezierCurveTo(14, 15, 13, 61, 44, 54);
+        g.lineTo(33, 73);
+        g.lineTo(46, 68);
+        g.lineTo(49, 75);
+        g.lineTo(52, 56);
+        g.lineTo(66, 72);
+        g.lineTo(73, 63);
+        g.lineTo(57, 51);
+        g.bezierCurveTo(81, 60, 83, 16, 49, 46);
+        break;
+      case 'heart':
+        g.moveTo(48, 76);
+        g.bezierCurveTo(34, 64, 22, 56, 23, 43);
+        g.bezierCurveTo(24, 29, 42, 28, 48, 42);
+        g.bezierCurveTo(55, 28, 73, 29, 74, 43);
+        g.bezierCurveTo(75, 56, 63, 64, 48, 76);
+        break;
+      case 'moon':
+        g.moveTo(60, 29);
+        g.bezierCurveTo(17, 18, 17, 79, 50, 77);
+        g.bezierCurveTo(66, 78, 74, 66, 77, 57);
+        g.bezierCurveTo(56, 70, 37, 43, 60, 29);
+        break;
+      case 'mitten':
+        g.moveTo(36, 76);
+        g.lineTo(34, 60);
+        g.lineTo(23, 50);
+        g.quadraticCurveTo(16, 38, 27, 39);
+        g.lineTo(36, 45);
+        g.lineTo(36, 33);
+        g.bezierCurveTo(36, 14, 65, 16, 67, 36);
+        g.quadraticCurveTo(74, 52, 61, 66);
+        g.lineTo(60, 76);
+        break;
+    }
+    g.closePath();
+    g.fill();
+    g.stroke();
+    if (shape === 'mitten') {
+      g.fillStyle = colors[0];
+      g.fillRect(34, 66, 29, 10);
+    }
+  }
+
+  function makeOrnament({ shape, colors }) {
+    const canvas = document.createElement('canvas');
+    canvas.width = canvas.height = 96;
+    const g = canvas.getContext('2d');
+
+    g.strokeStyle = '#efd9a6';
+    g.lineWidth = 2;
+    g.beginPath();
+    g.moveTo(48, 8);
+    g.quadraticCurveTo(57, 13, 48, 22);
+    g.stroke();
+    g.fillStyle = '#d5ad65';
+    g.fillRect(43, 21, 10, 5);
+
+    const glass = g.createRadialGradient(38, 38, 1, 50, 53, 30);
+    glass.addColorStop(0, colors[0]);
+    glass.addColorStop(0.38, colors[1]);
+    glass.addColorStop(1, colors[2]);
+    if (!['ball', 'star', 'crystal', 'snowflake'].includes(shape)) {
+      drawFestiveShape(g, shape, glass, colors);
+      return canvas;
+    }
+    g.fillStyle = glass;
+    g.strokeStyle = colors[0];
+    g.lineWidth = 1.35;
+
+    if (shape === 'snowflake') {
+      g.translate(48, 53);
+      g.lineWidth = 4;
+      g.lineCap = 'round';
+      for (let arm = 0; arm < 6; arm++) {
+        g.beginPath();
+        g.moveTo(0, 0);
+        g.lineTo(0, -25);
+        g.moveTo(-6, -17);
+        g.lineTo(0, -12);
+        g.lineTo(6, -17);
+        g.stroke();
+        g.rotate(Math.PI / 3);
+      }
+      return canvas;
+    }
+
+    g.beginPath();
+    if (shape === 'ball') {
+      g.arc(48, 52, 25, 0, Math.PI * 2);
+    } else if (shape === 'star') {
+      for (let tip = 0; tip < 10; tip++) {
+        const angle = tip * Math.PI / 5 - Math.PI / 2;
+        const radius = tip % 2 ? 12 : 27;
+        const x = 48 + Math.cos(angle) * radius;
+        const y = 52 + Math.sin(angle) * radius;
+        if (tip === 0) g.moveTo(x, y);
+        else g.lineTo(x, y);
+      }
+    } else {
+      g.moveTo(48, 26);
+      g.lineTo(69, 49);
+      g.lineTo(48, 80);
+      g.lineTo(27, 49);
+    }
+    g.closePath();
+    g.fill();
+    g.stroke();
+
+    g.strokeStyle = 'rgba(255, 255, 255, .64)';
+    g.lineWidth = 2;
+    g.beginPath();
+    if (shape === 'ball') {
+      g.ellipse(39, 43, 8, 5, -0.72, Math.PI, Math.PI * 2);
+    } else {
+      g.moveTo(48, 30);
+      g.lineTo(48, 53);
+      g.lineTo(63, 49);
+    }
+    g.stroke();
+    return canvas;
+  }
+
+  const ornamentSprites = ornamentStyles.map(makeOrnament);
+
+  function addOrnaments() {
+    const size = Math.min(60, Math.max(29, treeH * 0.12));
+    let decorationIndex = 0;
+    for (let row = 0; row < 8; row++) {
+      const pieces = row + 4;
+      for (let piece = 0; piece < pieces; piece++) {
+        const t = 0.16 + row * 0.11 + 0.012 * Math.sin(piece * 2.4);
+        const angle = row * 2.4 + piece / pieces * Math.PI * 2;
+        const spreadAngle = angle + piece * 0.47;
+        const spreadRadius = 0.38 + 0.62 * Math.random();
+        const kind = decorationIndex++ % ornamentStyles.length;
+        tree.push({
+          y: topY + t * treeH,
+          r: maxR * (0.1 + 0.9 * t) * 1.04,
+          a: angle,
+          spreadX: Math.cos(spreadAngle) * spreadRadius,
+          spreadY: Math.sin(spreadAngle) * spreadRadius,
+          spreadZ: (Math.random() * 2 - 1) * spreadRadius,
+          phase: Math.random() * Math.PI * 2,
+          tw: 0.8 + Math.random() * 0.7,
+          size: size * (0.88 + 0.24 * Math.random()),
+          ornament: ornamentSprites[kind],
+          ornamentLight: ornamentStyles[kind].light
+        });
+      }
+    }
+  }
 
   // ---------- 树体点云 ----------
   let tree = [];
@@ -353,6 +576,7 @@
         a: a,
         spreadX: Math.cos(spreadAngle) * spreadRadius,
         spreadY: Math.sin(spreadAngle) * spreadRadius,
+        spreadZ: (Math.random() * 2 - 1) * spreadRadius,
         ci: ci,
         size: PALETTE[ci].s * (0.75 + Math.random() * 0.8),
         phase: Math.random() * Math.PI * 2,
@@ -360,6 +584,8 @@
         isLight: ci === 2 || ci === 3 || ci === 4
       };
     }
+
+    addOrnaments();
 
     // 背景星辰
     const starCount = Math.round(area / 5200);
@@ -416,19 +642,19 @@
 
   function drawBackground() {
     ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
-    // 夜空
+    // 粉色夜空
     const sky = ctx.createLinearGradient(0, 0, 0, H);
-    sky.addColorStop(0, '#04060d');
-    sky.addColorStop(0.45, '#070c18');
-    sky.addColorStop(0.78, '#0a1324');
-    sky.addColorStop(1, '#05070f');
+    sky.addColorStop(0, '#481d3c');
+    sky.addColorStop(0.45, '#8d3f68');
+    sky.addColorStop(0.76, '#b0547f');
+    sky.addColorStop(1, '#542440');
     ctx.fillStyle = sky;
     ctx.fillRect(0, 0, W, H);
 
     // 树后暖光
     const glow = ctx.createRadialGradient(cx, baseY - treeH * 0.32, 0, cx, baseY - treeH * 0.32, treeH * 0.95);
-    glow.addColorStop(0, 'rgba(52, 122, 92, 0.22)');
-    glow.addColorStop(0.45, 'rgba(28, 66, 60, 0.12)');
+    glow.addColorStop(0, 'rgba(248, 147, 190, 0.28)');
+    glow.addColorStop(0.45, 'rgba(237, 119, 170, 0.14)');
     glow.addColorStop(1, 'rgba(0,0,0,0)');
     ctx.fillStyle = glow;
     ctx.fillRect(0, 0, W, H);
@@ -438,7 +664,7 @@
       const s = stars[i];
       const tw = 0.55 + 0.45 * Math.sin(state.time * s.tw + s.phase);
       ctx.globalAlpha = s.a * tw;
-      ctx.fillStyle = '#dfeaff';
+      ctx.fillStyle = '#ffe5f5';
       ctx.beginPath();
       ctx.arc(s.x, s.y, s.r, 0, Math.PI * 2);
       ctx.fill();
@@ -446,10 +672,38 @@
     ctx.globalAlpha = 1;
   }
 
+  function drawOpeningLight(progress, opacity) {
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    const reach = Math.min(W * 0.39, maxR * 1.6);
+    const tipSize = Math.min(48, Math.max(25, treeH * 0.10));
+
+    for (let i = 64; i >= 0; i--) {
+      const tail = i / 64;
+      const t = progress - tail * 0.52;
+      if (t < 0) continue;
+
+      const radius = reach * (1 - t) ** 0.72;
+      const angle = -Math.PI * 0.85 + t * Math.PI * 4;
+      const x = cx + Math.cos(angle) * radius;
+      const y = baseY - t * treeH * 1.045 + Math.sin(angle) * radius * 0.20;
+      const depth = 0.72 + 0.28 * Math.sin(angle);
+      const glow = tipSize * (1.2 - 0.66 * tail) * depth;
+      ctx.globalAlpha = opacity * (1 - tail) ** 1.2 * (i === 0 ? 1 : 0.48) * depth;
+      ctx.drawImage(openingLight, x - glow / 2, y - glow / 2, glow, glow);
+
+      if (i % 3 === 0) {
+        const core = tipSize * (i === 0 ? 0.85 : 0.25) * depth;
+        ctx.drawImage(sprites[2], x - core / 2, y - core / 2, core, core);
+      }
+    }
+    ctx.restore();
+  }
+
   function drawGroundGlow() {
     const g = ctx.createRadialGradient(cx, baseY + 8, 0, cx, baseY + 8, maxR * 1.9);
     g.addColorStop(0, 'rgba(247, 214, 138, 0.13)');
-    g.addColorStop(0.4, 'rgba(120, 190, 150, 0.06)');
+    g.addColorStop(0.4, 'rgba(243, 160, 202, 0.16)');
     g.addColorStop(1, 'rgba(0,0,0,0)');
     ctx.fillStyle = g;
     ctx.beginPath();
@@ -457,12 +711,14 @@
     ctx.fill();
   }
 
-  function drawTree() {
+  function drawTree(visibility) {
     const cam = maxR * CAM;
     const rot = state.rot;
     const scatter = state.scatter;
     const spreadWidth = W * 0.46 / state.zoom;
     const spreadHeight = H * 0.42 / state.zoom;
+    const orbitCos = Math.cos(rot);
+    const orbitSin = Math.sin(rot);
 
     // 由远及近排序，保证叠加自然
     const arr = tree;
@@ -477,24 +733,38 @@
       const scale = cam / (cam + depth * 1.15);
       let sx = cx + x3 * scale;
       let sy = centerY + (p.y - centerY) * scale;
+      let projectedScale = scale;
+      let projectedDepth = depth;
+      if (p.ornament) {
+        // Keep the hanging rows above the greeting as their perspective changes.
+        sy = Math.min(baseY - p.size * 0.20, p.y + (sy - p.y) * 0.24);
+      }
       if (scatter > 0) {
         const drift = Math.sin(state.time * 0.9 + p.phase) * 9;
-        const spreadX = cx + p.spreadX * spreadWidth + drift;
-        const spreadY = centerY + p.spreadY * spreadHeight + drift * 0.65;
+        const orbitX = p.spreadX * orbitCos - p.spreadZ * orbitSin;
+        const orbitDepth = p.spreadX * orbitSin + p.spreadZ * orbitCos;
+        const spreadX = cx + orbitX * spreadWidth + drift;
+        const spreadY = centerY + (p.spreadY + orbitDepth * 0.18) * spreadHeight + drift * 0.65;
         sx += (spreadX - sx) * scatter;
         sy += (spreadY - sy) * scatter;
+        projectedScale += (1 - orbitDepth * 0.18 - scale) * scatter;
+        projectedDepth += (orbitDepth * p.r - depth) * scatter;
       }
-
-      projected.push({ p: p, sx: sx, sy: sy, sc: scale, depth: depth });
+      projected.push({ p, sx, sy, sc: projectedScale, depth: projectedDepth });
     }
 
-    projected.sort((a, b) => a.depth - b.depth);
+    projected.sort((a, b) => b.depth - a.depth);
 
     ctx.globalCompositeOperation = 'lighter';
 
     for (let i = 0; i < projected.length; i++) {
       const o = projected[i];
       const p = o.p;
+
+      if (p.ornament) {
+        drawOrnament(o, scatter, visibility);
+        continue;
+      }
 
       const twinkle = p.isLight
         ? 0.45 + 0.55 * Math.pow(0.5 + 0.5 * Math.sin(state.time * p.tw * 2.4 + p.phase), 2)
@@ -505,7 +775,7 @@
 
       const size = p.size * o.sc * (p.isLight ? 2.35 : 1.35);
 
-      ctx.globalAlpha = Math.min(1, alpha);
+      ctx.globalAlpha = Math.min(1, alpha) * visibility;
       const sp = sprites[p.ci];
       const d = size * 2;
       ctx.drawImage(sp, o.sx - d / 2, o.sy - d / 2, d, d);
@@ -513,6 +783,36 @@
 
     ctx.globalCompositeOperation = 'source-over';
     ctx.globalAlpha = 1;
+  }
+
+  function drawOrnament({ p, sx, sy, sc, depth }, scatter, visibility) {
+    const near = 0.5 - depth / p.r * 0.5;
+    const size = p.size * Math.min(sc, 1.44) * (1 - 0.29 * scatter);
+    const shine = (0.5 + 0.5 * Math.cos(state.time * p.tw * 3.2 + p.phase)) ** 12;
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.globalAlpha = (0.48 + 0.52 * near) * (1 - 0.12 * scatter) * visibility;
+    ctx.drawImage(p.ornament, sx - size / 2, sy - size / 2, size, size);
+
+    ctx.globalCompositeOperation = 'lighter';
+    const x = sx - size * 0.14;
+    const y = sy - size * 0.10;
+    const halo = size * (0.56 + shine * 0.4);
+    ctx.globalAlpha = (0.14 + shine * 0.68) * (0.55 + near * 0.45) * visibility;
+    ctx.drawImage(sprites[p.ornamentLight], x - halo / 2, y - halo / 2, halo, halo);
+    if (shine > 0.14) {
+      const ray = size * (0.11 + shine * 0.19);
+      ctx.fillStyle = p.ornamentLight === 2 ? '#fff7d8' : '#f0ffff';
+      ctx.beginPath();
+      ctx.moveTo(x, y - ray);
+      ctx.lineTo(x + ray * 0.12, y - ray * 0.12);
+      ctx.lineTo(x + ray * 0.8, y);
+      ctx.lineTo(x + ray * 0.12, y + ray * 0.12);
+      ctx.lineTo(x, y + ray);
+      ctx.lineTo(x - ray * 0.12, y + ray * 0.12);
+      ctx.lineTo(x - ray * 0.8, y);
+      ctx.lineTo(x - ray * 0.12, y - ray * 0.12);
+      ctx.fill();
+    }
   }
 
   function drawBurstWave() {
@@ -531,14 +831,14 @@
     ctx.restore();
   }
 
-  function drawStar() {
+  function drawStar(visibility) {
     const y = topY - treeH * 0.045;
     const pulse = 0.86 + 0.14 * Math.sin(state.time * 1.9);
     const R = Math.max(11, treeH * 0.042) * pulse;
 
     ctx.save();
     ctx.globalCompositeOperation = 'lighter';
-    ctx.globalAlpha = 1 - state.scatter;
+    ctx.globalAlpha = (1 - state.scatter) * visibility;
 
     // 光晕
     const halo = ctx.createRadialGradient(cx, y, 0, cx, y, R * 7);
@@ -627,17 +927,25 @@
 
     drawBackground();
 
-    // Scale the tree and its lights together about the upper part of the tree.
-    const zoomY = topY + treeH * 0.25;
-    ctx.save();
-    ctx.translate(cx, zoomY);
-    ctx.scale(state.zoom, state.zoom);
-    ctx.translate(-cx, -zoomY);
-    drawGroundGlow();
-    drawTree();
-    if (state.scatter < 1) drawStar();
-    drawBurstWave();
-    ctx.restore();
+    const openingTime = reducedMotion?.matches ? openingDuration + revealDuration : state.time;
+    const progress = Math.min(1, openingTime / openingDuration);
+    const reveal = Math.min(1, Math.max(0, (openingTime - openingDuration) / revealDuration));
+    if (reveal > 0) {
+      const visibility = 1 - (1 - reveal) ** 2;
+      // Scale the tree and its lights together about the upper part of the tree.
+      const zoomY = topY + treeH * 0.25;
+      ctx.save();
+      ctx.translate(cx, zoomY);
+      ctx.scale(state.zoom, state.zoom);
+      ctx.translate(-cx, -zoomY);
+      ctx.globalAlpha = visibility;
+      drawGroundGlow();
+      drawTree(visibility);
+      if (state.scatter < 1) drawStar(visibility);
+      if (reveal === 1) drawBurstWave();
+      ctx.restore();
+    }
+    if (reveal < 1) drawOpeningLight(progress, 1 - reveal);
 
     drawSnow(dt);
 
@@ -714,10 +1022,11 @@
   function handleFist(now) {
     handGesture = null;
     if (!heldFist || now - heldFist.lastSeen > gestureHoldMs) {
-      heldFist = { firstSeen: now, lastSeen: now, restored: false };
+      heldFist = { firstSeen: now, lastSeen: now, samples: 0, restored: false };
     }
     heldFist.lastSeen = now;
-    if (now - heldFist.firstSeen < 140) return;
+    heldFist.samples++;
+    if (now - heldFist.firstSeen < 96 || heldFist.samples < 3) return;
 
     if (state.scattered) {
       setTreeScattered(false);
@@ -743,7 +1052,7 @@
     }
 
     // A wider release threshold prevents a pinch from flickering near the boundary.
-    const pinchThreshold = handGesture?.mode === 'zoom' ? 0.55 : 0.43;
+    const pinchThreshold = handGesture?.mode === 'zoom' ? 0.58 : 0.46;
     const isPinched = distance(4, 8) < pinchThreshold * palmSize;
     const extension = fingerTips.map(tip => (distance(0, tip) - distance(0, tip - 2)) / palmSize);
     const extendedFingers = extension.filter(finger => finger > 0.18).length;
@@ -774,18 +1083,18 @@
       return;
     }
 
-    const weight = 1 - Math.exp(-(now - handGesture.lastSeen) / 42);
+    const weight = 1 - Math.exp(-(now - handGesture.lastSeen) / 28);
     handGesture.lastSeen = now;
     handGesture.lastInput = position;
     handGesture.position += (position - handGesture.position) * weight;
     const delta = handGesture.position - handGesture.anchor;
-    const deadZone = 0.0025;
+    const deadZone = 0.0019;
     if (Math.abs(delta) <= deadZone) return;
 
     const movement = Math.sign(delta) * Math.min(Math.abs(delta) - deadZone, 0.14);
     handGesture.anchor += movement;
-    if (mode === 'zoom') adjustZoom(movement * 2.6);
-    else state.rot += movement * 7;
+    if (mode === 'zoom') adjustZoom(movement * 3.05);
+    else state.rot += movement * 8.4;
     hint.classList.add('gone');
   }
 
@@ -827,7 +1136,7 @@
   function trackHand(session, landmarker, now) {
     if (cameraSession !== session) return;
     const videoTime = gestureVideo.currentTime;
-    if (gestureVideo.readyState >= 2 && videoTime !== session.videoTime && now - session.lastFrame >= 30) {
+    if (gestureVideo.readyState >= 2 && videoTime !== session.videoTime && now - session.lastFrame >= 24) {
       session.lastFrame = now;
       session.videoTime = videoTime;
       try {
