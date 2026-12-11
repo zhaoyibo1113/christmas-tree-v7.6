@@ -160,6 +160,7 @@
 
   .gesture-control button[aria-pressed="true"] { border-color: #89e5bb; color: #a0f0cd; }
   .gesture-control button:focus-visible { outline: 2px solid var(--gold); outline-offset: 3px; }
+  .gesture-control .burst-toggle { display: block; margin-top: 7px; color: #f7d68a; }
 
   .gesture-video {
     width: min(100%, 142px);
@@ -205,13 +206,16 @@
 
 <div class="hint" id="hint">拖动旋转 · 滚轮缩放</div>
 
-<aside class="gesture-control" aria-label="手势控制">
+<aside class="gesture-control" aria-label="圣诞树控制">
   <button type="button" id="gesture-toggle" aria-pressed="false">摄像头手势</button>
+  <button class="burst-toggle" type="button" id="burst-toggle">炸开圣诞树</button>
   <video class="gesture-video" id="gesture-video" aria-label="摄像头预览" muted playsinline hidden></video>
   <p class="gesture-status" id="gesture-status" role="status"></p>
   <p class="gesture-guide" id="gesture-guide" hidden>
     张开手掌，左右移动旋转<br />
-    拇指和食指捏合，上下移动缩放
+    拇指和食指捏合，上下移动缩放<br />
+    握拳片刻再张开，炸开圣诞树<br />
+    散开后握拳，聚回圣诞树
   </p>
 </aside>
 
@@ -222,6 +226,8 @@
   const canvas = document.getElementById('sky');
   const ctx = canvas.getContext('2d');
   const hint = document.getElementById('hint');
+  const burstToggle = document.getElementById('burst-toggle');
+  const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)');
 
   let W = 0, H = 0, DPR = 1;
 
@@ -237,8 +243,30 @@
     pointerDown: false,
     lastX: 0,
     startX: 0,
-    time: 0
+    time: 0,
+    scattered: false,
+    scatter: 0
   };
+  let scatterStart = 0;
+  let scatterTime = 0;
+
+  function setTreeScattered(scattered) {
+    if (scattered === state.scattered) return;
+    state.scattered = scattered;
+    scatterStart = state.scatter;
+    scatterTime = state.time;
+    burstArmedUntil = -Infinity;
+    burstToggle.textContent = scattered ? '聚回圣诞树' : '炸开圣诞树';
+  }
+
+  function updateScatter() {
+    const target = Number(state.scattered);
+    if (state.scatter === target) return;
+    const duration = state.scattered ? 0.82 : 0.96;
+    const progress = reducedMotion?.matches ? 1 : Math.min(1, (state.time - scatterTime) / duration);
+    const eased = state.scattered ? 1 - (1 - progress) ** 4 : progress * progress * (3 - 2 * progress);
+    state.scatter = progress === 1 ? target : scatterStart + (target - scatterStart) * eased;
+  }
 
   // ---------- 调色 ----------
   const PALETTE = [
@@ -313,6 +341,8 @@
         : coneR * Math.pow(Math.random(), 0.55) * 0.92;
 
       const a = t * turns * Math.PI * 2 + (Math.random() - 0.5) * 0.9;
+      const spreadAngle = Math.random() * Math.PI * 2;
+      const spreadRadius = 0.16 + Math.sqrt(Math.random()) * 0.84;
 
       const ci = pickColorIndex();
 
@@ -321,6 +351,8 @@
         y: yPos,
         r: r,
         a: a,
+        spreadX: Math.cos(spreadAngle) * spreadRadius,
+        spreadY: Math.sin(spreadAngle) * spreadRadius,
         ci: ci,
         size: PALETTE[ci].s * (0.75 + Math.random() * 0.8),
         phase: Math.random() * Math.PI * 2,
@@ -428,6 +460,9 @@
   function drawTree() {
     const cam = maxR * CAM;
     const rot = state.rot;
+    const scatter = state.scatter;
+    const spreadWidth = W * 0.46 / state.zoom;
+    const spreadHeight = H * 0.42 / state.zoom;
 
     // 由远及近排序，保证叠加自然
     const arr = tree;
@@ -440,8 +475,15 @@
       const z3 = Math.sin(ang) * p.r;
       const depth = z3; // 正为近
       const scale = cam / (cam + depth * 1.15);
-      const sx = cx + x3 * scale;
-      const sy = centerY + (p.y - centerY) * scale;
+      let sx = cx + x3 * scale;
+      let sy = centerY + (p.y - centerY) * scale;
+      if (scatter > 0) {
+        const drift = Math.sin(state.time * 0.9 + p.phase) * 9;
+        const spreadX = cx + p.spreadX * spreadWidth + drift;
+        const spreadY = centerY + p.spreadY * spreadHeight + drift * 0.65;
+        sx += (spreadX - sx) * scatter;
+        sy += (spreadY - sy) * scatter;
+      }
 
       projected.push({ p: p, sx: sx, sy: sy, sc: scale, depth: depth });
     }
@@ -473,6 +515,22 @@
     ctx.globalAlpha = 1;
   }
 
+  function drawBurstWave() {
+    const phase = (state.time - scatterTime) / 0.52;
+    if (!state.scattered || phase >= 1 || reducedMotion?.matches) return;
+
+    const radius = 12 + Math.min(W, H) * 0.58 * (1 - (1 - phase) ** 3);
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.strokeStyle = '#f7d68a';
+    ctx.globalAlpha = 0.42 * (1 - phase) ** 2;
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.arc(cx, centerY, radius, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+  }
+
   function drawStar() {
     const y = topY - treeH * 0.045;
     const pulse = 0.86 + 0.14 * Math.sin(state.time * 1.9);
@@ -480,6 +538,7 @@
 
     ctx.save();
     ctx.globalCompositeOperation = 'lighter';
+    ctx.globalAlpha = 1 - state.scatter;
 
     // 光晕
     const halo = ctx.createRadialGradient(cx, y, 0, cx, y, R * 7);
@@ -557,6 +616,7 @@
     const dt = Math.min(0.05, (now - last) / 1000);
     last = now;
     state.time += dt;
+    updateScatter();
 
     // 惯性 + 自动旋转
     if (!state.pointerDown && !handGesture) {
@@ -575,7 +635,8 @@
     ctx.translate(-cx, -zoomY);
     drawGroundGlow();
     drawTree();
-    drawStar();
+    if (state.scatter < 1) drawStar();
+    drawBurstWave();
     ctx.restore();
 
     drawSnow(dt);
@@ -633,6 +694,8 @@
   let cameraSession = null;
   let landmarkerPromise = null;
   let handGesture = null;
+  let heldFist = null;
+  let burstArmedUntil = -Infinity;
 
   function setGestureStatus(message) {
     if (gestureStatus.textContent !== message) gestureStatus.textContent = message;
@@ -648,8 +711,30 @@
     setGestureStatus(message);
   }
 
+  function handleFist(now) {
+    handGesture = null;
+    if (!heldFist || now - heldFist.lastSeen > gestureHoldMs) {
+      heldFist = { firstSeen: now, lastSeen: now, restored: false };
+    }
+    heldFist.lastSeen = now;
+    if (now - heldFist.firstSeen < 140) return;
+
+    if (state.scattered) {
+      setTreeScattered(false);
+      heldFist.restored = true;
+      setGestureStatus('正在聚回圣诞树');
+    } else if (!heldFist.restored) {
+      burstArmedUntil = now + 850;
+      setGestureStatus('张开手掌炸开圣诞树');
+    }
+  }
+
   function handleHandGesture(points, now, aspect) {
-    if (state.pointerDown) handGesture = null;
+    if (state.pointerDown) {
+      handGesture = null;
+      heldFist = null;
+      burstArmedUntil = -Infinity;
+    }
     const distance = (a, b) => landmarkDistance(points[a], points[b], aspect);
     const palmSize = points && Math.max(distance(0, 9), distance(5, 17));
     if (!palmSize || palmSize < 0.035 || state.pointerDown) {
@@ -660,19 +745,24 @@
     // A wider release threshold prevents a pinch from flickering near the boundary.
     const pinchThreshold = handGesture?.mode === 'zoom' ? 0.55 : 0.43;
     const isPinched = distance(4, 8) < pinchThreshold * palmSize;
-    const extendedFingers = fingerTips.filter(tip =>
-      distance(0, tip) > distance(0, tip - 2) + palmSize * 0.18
-    ).length;
+    const extension = fingerTips.map(tip => (distance(0, tip) - distance(0, tip - 2)) / palmSize);
+    const extendedFingers = extension.filter(finger => finger > 0.18).length;
+    if (!extendedFingers && extension.filter(finger => finger < 0.025).length >= 3) {
+      handleFist(now);
+      return;
+    }
+    heldFist = null;
 
     let mode, position;
     if (isPinched) {
       mode = 'zoom';
       position = -(points[0].y + points[9].y) / 2;
     } else if (extendedFingers >= 3) {
+      if (now <= burstArmedUntil) setTreeScattered(true);
       mode = 'rotate';
       position = 1 - (points[0].x + points[9].x) / 2;
     } else {
-      waitForGesture(now, '张开手掌或捏合拇指和食指');
+      waitForGesture(now, '张开手掌旋转，捏合缩放，握拳再张开炸开');
       return;
     }
 
@@ -703,6 +793,8 @@
     const session = cameraSession;
     cameraSession = null;
     handGesture = null;
+    heldFist = null;
+    burstArmedUntil = -Infinity;
     if (session) {
       cancelAnimationFrame(session.frameId);
       session.stream?.getTracks().forEach(track => track.stop());
@@ -808,6 +900,10 @@
   gestureToggle.addEventListener('click', () => {
     if (cameraSession) stopCamera();
     else startCamera();
+  });
+  burstToggle.addEventListener('click', () => {
+    heldFist = null;
+    setTreeScattered(!state.scattered);
   });
   window.addEventListener('pagehide', () => stopCamera());
 
