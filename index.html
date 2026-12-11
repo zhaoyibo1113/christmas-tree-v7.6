@@ -119,22 +119,47 @@
     background: linear-gradient(90deg, transparent, rgba(247, 214, 138, .55), transparent);
   }
 
-  .greeting.revealed { animation: none; opacity: 1; transform: none; }
-
-  .greeting.is-featured {
-    top: 39%;
-    bottom: auto;
-    margin-inline: auto;
-    width: min(760px, 87vw);
+  .blessing-wind {
+    position: fixed;
+    inset: 0;
     z-index: 5;
+    display: grid;
+    place-items: center;
+    text-align: center;
+    pointer-events: none;
   }
 
-  .greeting.is-featured h1 {
-    font-size: clamp(34px, 6vw, 86px);
-    letter-spacing: .02em;
-    text-shadow: 0 3px 32px #51432c;
-    color: #ffedbb;
+  .blessing-wind[hidden] { display: none; }
+  body:has(.blessing-wind:not([hidden])) .greeting { visibility: hidden; }
+  .blessing-content {
+    position: relative;
+    width: min(720px, 78vw);
+    padding: clamp(12px, 4vw, 45px) 0;
+    color: #fff0ca;
+    text-shadow: 0 2px 4px #142823, 0 0 22px #132e28, 0 0 44px #d3b7668a;
   }
+
+  .blessing-content::before {
+    content: '';
+    position: absolute;
+    z-index: -1;
+    inset: -18% -12%;
+    background: radial-gradient(ellipse at center, #142d27bb 4%, #142d2777 42%, transparent 74%);
+  }
+
+  .blessing-content h2 { font-size: clamp(27px, 5.8vw, 65px); font-weight: 400; line-height: 1.32; letter-spacing: .055em; }
+  .blessing-content p { margin-top: 1em; font-size: clamp(10px, 2vw, 16px); letter-spacing: .17em; color: #e4efdb; }
+  .blessing-trail {
+    position: absolute;
+    inset: 50% 0 auto;
+    height: 1px;
+    z-index: -1;
+    background: linear-gradient(90deg, transparent, #d7e8cb99 48%, #f8dfa49c 64%, transparent);
+    box-shadow: 0 0 15px 2px #d9f5cd55;
+    transform: translateY(-38px) rotate(-7deg);
+  }
+  .blessing-trail:nth-of-type(2) { transform: translateY(31px) rotate(-5deg) scaleX(.88); opacity: .72; }
+  .blessing-trail:nth-of-type(3) { transform: translateY(39px) rotate(-5deg) scaleX(.65); opacity: .38; }
 
   /* 操作提示 */
   .hint {
@@ -238,6 +263,20 @@
 
   .memory-dialog::backdrop { background: #051719c7; backdrop-filter: blur(4px); }
   .memory-dialog img { display: block; width: 100%; max-height: 68dvh; object-fit: contain; background: #102727; }
+  .pinch-feedback {
+    position: absolute;
+    top: 44%;
+    left: 50%;
+    width: clamp(40px, 12vw, 105px);
+    aspect-ratio: 1;
+    border: 2px solid #fff1bc;
+    border-radius: 50%;
+    box-shadow: 0 0 20px #ffca72, inset 0 0 19px #ffe1a3;
+    transform: translate(-50%, -50%);
+    pointer-events: none;
+  }
+  .pinch-feedback::before { content: ''; position: absolute; inset: 12%; border: 1px solid #fff9e6; border-radius: inherit; }
+  .pinch-feedback::after { content: ''; position: absolute; inset: 37%; background: #fff8de; clip-path: polygon(50% 0, 61% 39%, 100% 50%, 61% 61%, 50% 100%, 39% 61%, 0 50%, 39% 39%); }
   .memory-caption { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-top: 9px; }
   .memory-caption h2 { font-size: clamp(13px, 2.6vw, 19px); font-weight: 500; }
   .memory-caption button { color: #254039; background: transparent; border: 1px solid #b3ac90; border-radius: 5px; padding: 5px 8px; cursor: pointer; }
@@ -271,11 +310,22 @@
   <p>愿你有一整年的温柔与好运</p>
 </div>
 
+<section class="blessing-wind" id="blessing-wind" aria-label="圣诞祝福" hidden>
+  <div class="blessing-content" id="blessing-content">
+    <span class="blessing-trail" aria-hidden="true"></span>
+    <span class="blessing-trail" aria-hidden="true"></span>
+    <span class="blessing-trail" aria-hidden="true"></span>
+    <h2>愿每一场雪，<br />都带来温柔与好运</h2>
+    <p>Merry Christmas · 岁岁常欢愉</p>
+  </div>
+</section>
+
 <div class="hint" id="hint">拖动旋转 · 滚轮缩放</div>
 
 <div class="memory-orbit" id="memory-orbit" aria-label="环绕照片"></div>
 <dialog class="memory-dialog" id="memory-dialog" aria-labelledby="memory-title">
   <img id="memory-image" alt="" />
+  <span class="pinch-feedback" id="pinch-feedback" aria-hidden="true" hidden></span>
   <div class="memory-caption">
     <h2 id="memory-title"></h2>
     <div>
@@ -295,6 +345,7 @@
   <p class="gesture-guide" id="gesture-guide" hidden>
     张掌停留散开，左右移动旋转<br />
     拇指和食指捏住看照片，松开收回<br />
+    比 V 看祝福，收手飘走<br />
     握拳聚回圣诞树
   </p>
 </aside>
@@ -1171,11 +1222,13 @@
   const memoryImage = document.getElementById('memory-image');
   const memoryTitle = document.getElementById('memory-title');
   const memoryOpen = document.getElementById('memory-open');
+  const pinchFeedback = document.getElementById('pinch-feedback');
   const memoryCards = [];
   let currentMemory = -1;
   let memoryOrigin = null;
   let memoryOpenedByPinch = false;
   let memoryTransition = null;
+  let pinchFeedbackAnimation = null;
 
   function animateMemory(opening, animated) {
     memoryTransition?.animation.cancel();
@@ -1277,6 +1330,27 @@
       const source = memoryCards.find((card, i) => i % memoryPhotos.length === next && !card.hidden);
       showMemory(next, source, true);
     }
+    playPinchFeedback();
+  }
+
+  function playPinchFeedback() {
+    pinchFeedbackAnimation?.cancel();
+    pinchFeedback.hidden = false;
+    if (!pinchFeedback.animate) return;
+
+    const centered = 'translate(-50%, -50%)';
+    const remainsStill = reducedMotion?.matches;
+    const animation = pinchFeedback.animate([
+      { opacity: 0, transform: `${centered} scale(${remainsStill ? 1 : 0.38})` },
+      { opacity: 1, transform: `${centered} scale(${remainsStill ? 1 : 0.78})`, offset: 0.24 },
+      { opacity: 0, transform: `${centered} scale(${remainsStill ? 1 : 1.72})` }
+    ], { duration: 440, easing: 'ease-out' });
+    pinchFeedbackAnimation = animation;
+    animation.finished.then(() => {
+      if (pinchFeedbackAnimation !== animation) return;
+      pinchFeedback.hidden = true;
+      pinchFeedbackAnimation = null;
+    }, () => {});
   }
 
   function positionMemoryCards(visibility) {
@@ -1302,15 +1376,49 @@
   }
 
   const greetingToggle = document.getElementById('greeting-toggle');
+  const blessingWind = document.getElementById('blessing-wind');
+  const blessingContent = document.getElementById('blessing-content');
+  let blessingSource = null;
+  let blessingAnimation = null;
+
+  function showBlessing(source, animated = true) {
+    if (blessingSource === source) return;
+    const showing = Boolean(source);
+    const previous = blessingAnimation && window.getComputedStyle(blessingContent);
+    const current = previous && { opacity: previous.opacity, transform: previous.transform, filter: previous.filter };
+    blessingAnimation?.cancel();
+    blessingAnimation = null;
+    blessingSource = source;
+    greetingToggle.setAttribute('aria-pressed', String(showing));
+    greetingToggle.textContent = showing ? '收起祝福' : '祝福';
+
+    if (!animated || reducedMotion?.matches || !blessingContent.animate) {
+      blessingWind.hidden = !showing;
+      return;
+    }
+
+    blessingWind.hidden = false;
+    const arrived = { opacity: 1, transform: 'translate(0, 0) rotate(0deg)', filter: 'blur(0)' };
+    const fromLeft = { opacity: 0, transform: 'translate(-18vw, 24px) rotate(-5deg)', filter: 'blur(6px)' };
+    const toRight = { opacity: 0, transform: 'translate(18vw, -30px) rotate(4deg)', filter: 'blur(5px)' };
+    const animation = blessingContent.animate(showing ? [current || fromLeft, arrived] : [current || arrived, toRight], {
+      duration: showing ? 980 : 760,
+      easing: showing ? 'cubic-bezier(.17,.64,.25,1)' : 'cubic-bezier(.4,0,.66,1)',
+      fill: 'both'
+    });
+    blessingAnimation = animation;
+    animation.finished.then(() => {
+      if (blessingAnimation !== animation) return;
+      blessingAnimation = null;
+      if (!showing) blessingWind.hidden = true;
+      animation.cancel();
+    }, () => {});
+  }
+
   greetingToggle?.addEventListener('click', () => {
-    const greeting = document.querySelector('.greeting');
-    greeting.classList.add('revealed');
-    const featured = greeting.classList.toggle('is-featured');
-    greetingToggle.setAttribute('aria-pressed', String(featured));
-    greetingToggle.textContent = featured ? '收起祝福' : '祝福';
-    greeting.querySelector('h1').textContent = featured ? '愿每一场雪，都带来温柔与好运' : 'Merry Christmas';
-    greeting.querySelector('p').textContent = featured ? 'Merry Christmas · 平安、喜乐，岁岁常欢愉' : '愿你有一整年的温柔与好运';
-    if (featured) setTreeScattered(false);
+    const source = blessingSource ? null : 'button';
+    showBlessing(source);
+    if (source) setTreeScattered(false);
   });
 
   // ---------- 摄像头手势 ----------
@@ -1330,7 +1438,8 @@
   let burstArmedUntil = -Infinity;
   let openPalm = null;
   let photoPinch = null;
-  let photoReleaseUntil = -Infinity;
+  let palmReleaseUntil = -Infinity;
+  let victoryPose = null;
 
   function setGestureStatus(message) {
     if (gestureStatus.textContent !== message) gestureStatus.textContent = message;
@@ -1389,6 +1498,13 @@
     return wasHeld;
   }
 
+  function releaseVictoryPose(animated = true) {
+    const wasShown = victoryPose?.shown;
+    victoryPose = null;
+    if (blessingSource === 'gesture') showBlessing(null, animated);
+    return wasShown;
+  }
+
   function handleHandGesture(points, now, aspect) {
     if (state.pointerDown) {
       handGesture = null;
@@ -1400,6 +1516,7 @@
     const palmSize = points && Math.max(distance(0, 9), distance(5, 17));
     if (!palmSize || palmSize < 0.035 || state.pointerDown) {
       if (state.pointerDown || (photoPinch && now - photoPinch.lastSeen > gestureHoldMs)) releasePhotoPinch();
+      if (state.pointerDown || (victoryPose && now - victoryPose.lastSeen > gestureHoldMs)) releaseVictoryPose();
       waitForGesture(now, readyMessage);
       return;
     }
@@ -1409,6 +1526,25 @@
     const isPinched = distance(4, 8) < pinchThreshold * palmSize;
     const extension = fingerTips.map(tip => (distance(0, tip) - distance(0, tip - 2)) / palmSize);
     const extendedFingers = extension.filter(finger => finger > 0.18).length;
+    const isVictory = !isPinched && extension[0] > 0.18 && extension[1] > 0.18 &&
+      extension[2] < 0.12 && extension[3] < 0.12 && distance(8, 12) > palmSize * 0.25;
+    if (isVictory) {
+      if (releasePhotoPinch()) palmReleaseUntil = now + gestureHoldMs;
+      openPalm = null;
+      handGesture = null;
+      heldFist = null;
+      burstArmedUntil = -Infinity;
+      if (!victoryPose || now - victoryPose.lastSeen > gestureHoldMs) victoryPose = { firstSeen: now, lastSeen: now, shown: false };
+      victoryPose.lastSeen = now;
+      if (!victoryPose.shown && now - victoryPose.firstSeen >= 145) {
+        victoryPose.shown = true;
+        if (!blessingSource) showBlessing('gesture');
+        setGestureStatus('收起 V 手势，祝福会飘走');
+      }
+      return;
+    }
+    if (releaseVictoryPose()) palmReleaseUntil = now + gestureHoldMs;
+
     if (!extendedFingers && extension.filter(finger => finger < 0.025).length >= 3) {
       releasePhotoPinch();
       handleFist(now);
@@ -1431,7 +1567,7 @@
 
     const justReleased = releasePhotoPinch();
     if (justReleased) {
-      photoReleaseUntil = now + gestureHoldMs;
+      palmReleaseUntil = now + gestureHoldMs;
       burstArmedUntil = -Infinity;
     }
     if (isPinched || extendedFingers < 3) {
@@ -1442,7 +1578,7 @@
 
     if (now <= burstArmedUntil) setTreeScattered(true);
     const position = 1 - (points[0].x + points[9].x) / 2;
-    observeOpenPalm(position, (points[0].y + points[9].y) / 2, now, restored || now <= photoReleaseUntil);
+    observeOpenPalm(position, (points[0].y + points[9].y) / 2, now, restored || now <= palmReleaseUntil);
 
     setGestureStatus('旋转手势已识别');
     if (!handGesture || now - handGesture.lastSeen > gestureHoldMs ||
@@ -1473,7 +1609,8 @@
     heldFist = null;
     openPalm = null;
     releasePhotoPinch(false);
-    photoReleaseUntil = -Infinity;
+    releaseVictoryPose(false);
+    palmReleaseUntil = -Infinity;
     burstArmedUntil = -Infinity;
     if (session) {
       cancelAnimationFrame(session.frameId);
@@ -1520,6 +1657,7 @@
       }
     } else {
       if (photoPinch && now - photoPinch.lastSeen > gestureHoldMs) releasePhotoPinch();
+      if (victoryPose && now - victoryPose.lastSeen > gestureHoldMs) releaseVictoryPose();
       if (handGesture && now - handGesture.lastSeen > gestureHoldMs) waitForGesture(now, readyMessage);
     }
     session.frameId = requestAnimationFrame(next => trackHand(session, landmarker, next));
