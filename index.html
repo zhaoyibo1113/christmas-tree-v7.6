@@ -136,6 +136,55 @@
 
   .hint.gone { opacity: 0; }
 
+  .gesture-control {
+    position: fixed;
+    top: max(66px, calc(env(safe-area-inset-top) + 52px));
+    left: max(14px, env(safe-area-inset-left));
+    width: min(168px, 44vw);
+    z-index: 4;
+    color: #f8e7c5;
+    font: 12px/1.55 system-ui, sans-serif;
+    pointer-events: none;
+  }
+
+  .gesture-control button {
+    padding: 8px 13px;
+    border: 1px solid rgba(247, 214, 138, .4);
+    border-radius: 999px;
+    background: #101829;
+    color: inherit;
+    font: inherit;
+    cursor: pointer;
+    pointer-events: auto;
+  }
+
+  .gesture-control button[aria-pressed="true"] { border-color: #89e5bb; color: #a0f0cd; }
+  .gesture-control button:focus-visible { outline: 2px solid var(--gold); outline-offset: 3px; }
+
+  .gesture-video {
+    width: min(100%, 142px);
+    aspect-ratio: 4 / 3;
+    margin-top: 8px;
+    border: 1px solid rgba(247, 214, 138, .24);
+    border-radius: 10px;
+    background: var(--ink);
+    object-fit: contain;
+    transform: scaleX(-1);
+    vertical-align: middle;
+  }
+
+  .gesture-status, .gesture-guide {
+    width: fit-content;
+    max-width: 100%;
+    margin-top: 7px;
+    padding: 3px 7px;
+    border-radius: 5px;
+    background: rgba(5, 7, 15, .88);
+  }
+
+  .gesture-status:empty { margin: 0; padding: 0; }
+  .gesture-guide { color: #d7e0ef; }
+
   @media (max-width: 420px) {
     .brand { font-size: 9.5px; letter-spacing: .16em; padding: 6px 12px; }
   }
@@ -155,6 +204,16 @@
 </div>
 
 <div class="hint" id="hint">拖动旋转 · 滚轮缩放</div>
+
+<aside class="gesture-control" aria-label="手势控制">
+  <button type="button" id="gesture-toggle" aria-pressed="false">摄像头手势</button>
+  <video class="gesture-video" id="gesture-video" aria-label="摄像头预览" muted playsinline hidden></video>
+  <p class="gesture-status" id="gesture-status" role="status"></p>
+  <p class="gesture-guide" id="gesture-guide" hidden>
+    张开手掌，左右移动旋转<br />
+    拇指和食指捏合，上下移动缩放
+  </p>
+</aside>
 
 <script>
 (function () {
@@ -500,7 +559,7 @@
     state.time += dt;
 
     // 惯性 + 自动旋转
-    if (!state.pointerDown) {
+    if (!state.pointerDown && !handGesture) {
       state.rot += (state.rotSpeed + state.dragVel) * dt;
       state.dragVel *= Math.pow(0.02, dt); // 快速衰减
       if (Math.abs(state.dragVel) < 0.0005) state.dragVel = 0;
@@ -544,9 +603,196 @@
 
   window.addEventListener('wheel', function (e) {
     e.preventDefault();
-    state.zoom = Math.min(1.35, Math.max(0.72, state.zoom - e.deltaY * 0.0009));
+    adjustZoom(-e.deltaY * 0.0009);
     hint.classList.add('gone');
   }, { passive: false });
+
+  function adjustZoom(amount) {
+    state.zoom = Math.min(1.35, Math.max(0.72, state.zoom + amount));
+  }
+
+  // ---------- 摄像头手势 ----------
+  const gestureToggle = document.getElementById('gesture-toggle');
+  const gestureVideo = document.getElementById('gesture-video');
+  const gestureStatus = document.getElementById('gesture-status');
+  const gestureGuide = document.getElementById('gesture-guide');
+  const visionPackage = 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.21';
+  const handModel = 'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task';
+  const fingerTips = [8, 12, 16, 20];
+  const readyMessage = '将一只手放入画面';
+  let cameraSession = null;
+  let landmarkerPromise = null;
+  let handGesture = null;
+
+  function setGestureStatus(message) {
+    if (gestureStatus.textContent !== message) gestureStatus.textContent = message;
+  }
+
+  function landmarkDistance(a, b, aspect) {
+    return Math.hypot((a.x - b.x) * aspect, a.y - b.y);
+  }
+
+  function handleHandGesture(points, now, aspect) {
+    const distance = (a, b) => landmarkDistance(points[a], points[b], aspect);
+    const palmSize = points && distance(0, 9);
+    if (!palmSize || palmSize < 0.035 || state.pointerDown) {
+      handGesture = null;
+      setGestureStatus(readyMessage);
+      return;
+    }
+
+    // A wider release threshold prevents a pinch from flickering near the boundary.
+    const pinchThreshold = handGesture?.mode === 'zoom' ? 0.46 : 0.32;
+    const isPinched = distance(4, 8) < pinchThreshold * palmSize;
+    const extendedFingers = fingerTips.filter(tip =>
+      distance(0, tip) > distance(0, tip - 2) + palmSize * 0.23
+    ).length;
+
+    let mode, position;
+    if (isPinched) {
+      mode = 'zoom';
+      position = -(points[4].y + points[8].y) / 2;
+    } else if (extendedFingers >= 3) {
+      mode = 'rotate';
+      position = 1 - (points[0].x + points[9].x) / 2;
+    } else {
+      handGesture = null;
+      setGestureStatus('张开手掌或捏合拇指和食指');
+      return;
+    }
+
+    setGestureStatus(mode === 'zoom' ? '缩放手势已识别' : '旋转手势已识别');
+    if (handGesture?.mode !== mode || now - handGesture.lastSeen > 230) {
+      handGesture = { mode, position, anchor: position, lastSeen: now };
+      state.dragVel = 0;
+      return;
+    }
+
+    handGesture.lastSeen = now;
+    handGesture.position += (position - handGesture.position) * 0.42;
+    const delta = handGesture.position - handGesture.anchor;
+    const deadZone = 0.008;
+    if (Math.abs(delta) <= deadZone) return;
+
+    const movement = Math.sign(delta) * Math.min(Math.abs(delta) - deadZone, 0.14);
+    handGesture.anchor += movement;
+    if (mode === 'zoom') adjustZoom(movement * 2.2);
+    else state.rot += movement * 7;
+    hint.classList.add('gone');
+  }
+
+  function stopCamera(message = '') {
+    const session = cameraSession;
+    cameraSession = null;
+    handGesture = null;
+    if (session) {
+      cancelAnimationFrame(session.frameId);
+      session.stream?.getTracks().forEach(track => track.stop());
+    }
+    gestureVideo.srcObject = null;
+    gestureVideo.hidden = true;
+    gestureGuide.hidden = true;
+    gestureToggle.setAttribute('aria-pressed', 'false');
+    setGestureStatus(message);
+  }
+
+  function loadHandLandmarker() {
+    if (!landmarkerPromise) {
+      landmarkerPromise = import(`${visionPackage}/vision_bundle.mjs`)
+        .then(async ({ FilesetResolver, HandLandmarker }) => {
+          const wasm = await FilesetResolver.forVisionTasks(`${visionPackage}/wasm`);
+          return HandLandmarker.createFromOptions(wasm, {
+            baseOptions: { modelAssetPath: handModel },
+            runningMode: 'VIDEO',
+            numHands: 1
+          });
+        }).catch(error => {
+          landmarkerPromise = null;
+          throw error;
+        });
+    }
+    return landmarkerPromise;
+  }
+
+  function trackHand(session, landmarker, now) {
+    if (cameraSession !== session) return;
+    const videoTime = gestureVideo.currentTime;
+    if (gestureVideo.readyState >= 2 && videoTime !== session.videoTime && now - session.lastFrame >= 60) {
+      session.lastFrame = now;
+      session.videoTime = videoTime;
+      try {
+        const { landmarks } = landmarker.detectForVideo(gestureVideo, now);
+        handleHandGesture(landmarks[0], now, gestureVideo.videoWidth / gestureVideo.videoHeight);
+      } catch (error) {
+        console.warn('Hand tracking failed:', error);
+        stopCamera('手势识别中断，请重新开启。');
+        return;
+      }
+    } else if (handGesture && now - handGesture.lastSeen > 230) {
+      handGesture = null;
+      setGestureStatus(readyMessage);
+    }
+    session.frameId = requestAnimationFrame(next => trackHand(session, landmarker, next));
+  }
+
+  async function startCamera() {
+    if (!navigator.mediaDevices?.getUserMedia) {
+      setGestureStatus('此页面无法访问摄像头，请用浏览器打开在线版。');
+      return;
+    }
+
+    const session = { stream: null, frameId: 0, lastFrame: -Infinity, videoTime: -1 };
+    cameraSession = session;
+    gestureToggle.setAttribute('aria-pressed', 'true');
+    setGestureStatus('正在等待摄像头权限…');
+
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        audio: false,
+        video: { facingMode: 'user', width: { ideal: 480 }, height: { ideal: 360 } }
+      });
+      if (cameraSession !== session) {
+        stream.getTracks().forEach(track => track.stop());
+        return;
+      }
+
+      session.stream = stream;
+      stream.getVideoTracks().forEach(track => track.addEventListener('ended', () => {
+        if (cameraSession === session) stopCamera('摄像头已断开。');
+      }));
+      gestureVideo.srcObject = stream;
+      await gestureVideo.play();
+      if (cameraSession !== session) return;
+      gestureVideo.hidden = false;
+      setGestureStatus('正在加载手势模型…');
+    } catch (error) {
+      if (cameraSession !== session) return;
+      const messages = {
+        NotAllowedError: '请在浏览器里允许摄像头权限后重试。',
+        NotFoundError: '未找到摄像头。',
+        NotReadableError: '无法读取摄像头，请检查它是否被占用。'
+      };
+      stopCamera(messages[error.name] || '无法打开摄像头，请检查设备后重试。');
+      return;
+    }
+
+    try {
+      const landmarker = await loadHandLandmarker();
+      if (cameraSession !== session) return;
+      gestureGuide.hidden = false;
+      setGestureStatus(readyMessage);
+      session.frameId = requestAnimationFrame(now => trackHand(session, landmarker, now));
+    } catch (error) {
+      console.warn('Hand model failed to load:', error);
+      if (cameraSession === session) stopCamera('手势模型加载失败，请联网后重试。');
+    }
+  }
+
+  gestureToggle.addEventListener('click', () => {
+    if (cameraSession) stopCamera();
+    else startCamera();
+  });
+  window.addEventListener('pagehide', () => stopCamera());
 
   window.addEventListener('resize', resize);
   window.addEventListener('orientationchange', function () {
